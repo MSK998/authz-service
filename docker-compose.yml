@@ -1,0 +1,17 @@
+services:
+  authz:
+    build: .
+    image: authz-service:local
+    # Loopback only by default: this service holds privileged authorisation
+    # keys. Change to "9876:9876" (or front with a TLS proxy) to expose it.
+    # Override the host port with AUTHZ_PORT if 9876 is taken locally.
+    ports:
+      - "127.0.0.1:${AUTHZ_PORT:-9876}:9876"
+    volumes:
+      # Named volume so Docker seeds it with the image's /data ownership and
+      # the non-root user can write the SQLite file and its journal.
+      - authz-data:/data
+    restart: unless-stopped
+
+volumes:
+  authz-data:

@@ -1,0 +1,17 @@
+# VCS, docs and tooling that the Go build never touches.
+.git/
+bruno/
+scripts/
+sqlc.yaml
+*.md
+openapi.yaml
+endpoints.md
+
+# Local dev databases must never ride into the image; production data lives
+# in the authz-data volume.
+*.db
+
+# Docker files themselves.
+Dockerfile
+docker-compose.yml
+.dockerignore

@@ -83,3 +83,34 @@ Create takes `{"subject": "alice", "permissions": ["statements:read"]}`; `permis
 
 ## Platform (root tenant only)
 - `POST /tenants` (`platform:tenants:write`) - Create a customer tenant with its first admin principle and key (key shown once)
+
+## Running with Docker
+
+Build and start the service. On a fresh volume the container bootstraps the
+root tenant automatically and logs the first API key exactly once:
+
+```sh
+docker compose up -d --build
+docker compose logs authz   # copy the "first API key" line, it is not shown again
+```
+
+The API is then reachable at `http://127.0.0.1:9876` with that key as
+`X-API-Key`. Data persists in the `authz-data` volume across restarts and
+rebuilds.
+
+If the key is lost, issue a recovery key for the root admin:
+
+```sh
+docker compose run --rm authz bootstrap -new-key -db=/data/store.db
+```
+
+> [!WARNING]
+> The root key appears in `docker compose logs` on the container's first
+> start. Treat that log as a secret: if you ship logs to an aggregator,
+> scrub the line or rotate the key (`bootstrap -new-key`, then revoke the
+> old one via `DELETE /keys/{id}`).
+
+Without Docker, the same behaviour is available via flags:
+`go run ./cmd/api -bootstrap` (off by default, so plain `go run ./cmd/api`
+is unchanged).
+
