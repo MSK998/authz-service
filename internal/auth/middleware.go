@@ -4,9 +4,11 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"log/slog"
 	"net/http"
 
 	"github.com/MSK998/authz-service/internal/keys"
+	"github.com/MSK998/authz-service/internal/telemetry"
 	"github.com/MSK998/authz-service/internal/tenancy"
 )
 
@@ -31,6 +33,7 @@ func Middleware(repo KeyLookup) func(http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			id, secret, err := ParseKey(r.Header.Get(Header))
 			if err != nil {
+				telemetry.RecordAuthFailure(r.Context(), telemetry.AuthMalformed)
 				unauthorized(w)
 				return
 			}
@@ -39,17 +42,30 @@ func Middleware(repo KeyLookup) func(http.Handler) http.Handler {
 			switch {
 			case errors.Is(err, keys.ErrNotFound):
 				SecretMatches(secret, dummyHash)
+				telemetry.RecordAuthFailure(r.Context(), telemetry.AuthUnknownKey)
 				unauthorized(w)
 				return
 			case err != nil:
+				telemetry.RecordAuthFailure(r.Context(), telemetry.AuthError)
+				slog.ErrorContext(r.Context(), "api key lookup failed", "error", err)
 				writeJSON(w, http.StatusInternalServerError, "internal error")
 				return
 			}
 
-			if !SecretMatches(secret, rec.SecretHash) || rec.Revoked {
+			// The secret is always compared, revoked or not, so timing does
+			// not reveal revocation. The reason is recorded for operators
+			// only; the caller sees the same 401 either way.
+			if !SecretMatches(secret, rec.SecretHash) {
+				telemetry.RecordAuthFailure(r.Context(), telemetry.AuthBadSecret)
 				unauthorized(w)
 				return
 			}
+			if rec.Revoked {
+				telemetry.RecordAuthFailure(r.Context(), telemetry.AuthRevoked)
+				unauthorized(w)
+				return
+			}
+			telemetry.AnnotateCaller(r.Context(), rec.TenantID, rec.ID)
 
 			ctx := tenancy.WithCaller(r.Context(), tenancy.Caller{
 				TenantID: rec.TenantID,

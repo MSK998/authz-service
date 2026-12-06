@@ -114,3 +114,71 @@ Without Docker, the same behaviour is available via flags:
 `go run ./cmd/api -bootstrap` (off by default, so plain `go run ./cmd/api`
 is unchanged).
 
+## Telemetry
+
+The service emits OpenTelemetry traces, metrics and logs over OTLP/HTTP.
+Export is off unless an endpoint is set, using the standard variables (the
+shared `OTEL_EXPORTER_OTLP_ENDPOINT`, or per signal
+`OTEL_EXPORTER_OTLP_{TRACES,METRICS,LOGS}_ENDPOINT`):
+
+```bash
+OTEL_EXPORTER_OTLP_ENDPOINT=http://localhost:4318 go run ./cmd/api
+```
+
+`OTEL_SERVICE_NAME`, `OTEL_RESOURCE_ATTRIBUTES`, `OTEL_TRACES_SAMPLER`,
+`OTEL_EXPORTER_OTLP_HEADERS` and the rest of the `OTEL_*` variables apply;
+`OTEL_SDK_DISABLED=true` turns it off. You get a server span per request
+(named by route), child spans per SQL statement (query text only, never
+arguments), the standard `http.server.*` and `db.sql.*` metrics, plus
+`authz.check.decisions` (by `authz.allowed`) and `authz.auth.failures` (by
+`authz.reason`). Logs are one record per request (method, route template,
+status, latency, tenant, key ID) plus startup and shutdown, each carrying the
+trace and span ID. API keys, request bodies and subjects are never recorded.
+
+Logs always go to stderr as logfmt (with `trace_id`) as well. If you export
+logs over OTLP, don't also scrape the container's output into the same Loki,
+or every line arrives twice.
+
+### Grafana Alloy -> Tempo, Prometheus, Loki
+
+Point `OTEL_EXPORTER_OTLP_ENDPOINT` at Alloy's OTLP/HTTP port (4318) and
+route each signal on:
+
+```alloy
+otelcol.receiver.otlp "default" {
+  http { endpoint = "0.0.0.0:4318" }
+  output {
+    traces  = [otelcol.processor.batch.default.input]
+    metrics = [otelcol.processor.batch.default.input]
+    logs    = [otelcol.processor.batch.default.input]
+  }
+}
+
+otelcol.processor.batch "default" {
+  output {
+    traces  = [otelcol.exporter.otlp.tempo.input]
+    metrics = [otelcol.exporter.prometheus.default.input]
+    logs    = [otelcol.exporter.otlphttp.loki.input]
+  }
+}
+
+otelcol.exporter.otlp "tempo" {
+  client {
+    endpoint = "tempo:4317"
+    tls { insecure = true }
+  }
+}
+
+otelcol.exporter.prometheus "default" {
+  forward_to = [prometheus.remote_write.default.receiver]
+}
+
+prometheus.remote_write "default" {
+  endpoint { url = "http://prometheus:9090/api/v1/write" } // needs --web.enable-remote-write-receiver
+}
+
+otelcol.exporter.otlphttp "loki" {
+  client { endpoint = "http://loki:3100/otlp" }
+}
+```
+

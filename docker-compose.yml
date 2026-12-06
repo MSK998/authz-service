@@ -12,6 +12,12 @@ services:
       # the non-root user can write the SQLite file and its journal.
       - authz-data:/data
     restart: unless-stopped
+    # OpenTelemetry export is off unless an OTLP endpoint is set. Inside the
+    # container "localhost" is the container itself: point at your collector,
+    # e.g. host.docker.internal for one running on the host.
+    # environment:
+    #   OTEL_EXPORTER_OTLP_ENDPOINT: http://host.docker.internal:4318
+    #   OTEL_SERVICE_NAME: authz-service
 
 volumes:
   authz-data:

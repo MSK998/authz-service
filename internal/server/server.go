@@ -12,11 +12,14 @@ import (
 	"github.com/MSK998/authz-service/internal/permissions"
 	"github.com/MSK998/authz-service/internal/principles"
 	"github.com/MSK998/authz-service/internal/store"
+	"github.com/MSK998/authz-service/internal/telemetry"
 	"github.com/MSK998/authz-service/internal/tenants"
 )
 
 // Handler returns the full API. Every route sits behind API-key
 // authentication, and each route additionally requires its own permission.
+// Telemetry wraps everything, so rejected requests are traced and measured
+// too; it exports nothing unless telemetry.Setup enabled it.
 func Handler(db *store.Database) http.Handler {
 	ps := store.NewPrincipleStore(db)
 	ks := store.NewKeyStore(db)
@@ -29,5 +32,5 @@ func Handler(db *store.Database) http.Handler {
 	(&check.Handler{Checker: ps, Access: authorizer}).Routes(mux)
 	(&tenants.Handler{Creator: store.NewTenantStore(db), Access: authorizer}).Routes(mux)
 
-	return auth.Middleware(ks)(mux)
+	return telemetry.HTTPHandler(auth.Middleware(ks)(telemetry.Routes(mux)))
 }

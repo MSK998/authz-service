@@ -7,6 +7,7 @@ import (
 
 	"github.com/MSK998/authz-service/db"
 	"github.com/MSK998/authz-service/internal/store/dql"
+	"github.com/MSK998/authz-service/internal/telemetry"
 	"github.com/pressly/goose/v3"
 )
 
@@ -21,7 +22,7 @@ func New(cxn string) (*Database, error) {
 	// impossible, so this must be on for every connection in the pool.
 	// Transactions take the write lock up front (_txlock=immediate) so the
 	// read-check-write sequences behind the grant/manage rules are atomic.
-	db, err := sql.Open("sqlite", "file:"+cxn+"?_pragma=foreign_keys(1)&_pragma=busy_timeout(5000)&_txlock=immediate")
+	db, err := telemetry.OpenDB("sqlite", "file:"+cxn+"?_pragma=foreign_keys(1)&_pragma=busy_timeout(5000)&_txlock=immediate")
 	if err != nil {
 		return nil, err
 	} 

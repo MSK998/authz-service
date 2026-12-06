@@ -9,6 +9,7 @@ import (
 
 	"github.com/MSK998/authz-service/internal/access"
 	"github.com/MSK998/authz-service/internal/httpx"
+	"github.com/MSK998/authz-service/internal/telemetry"
 	"github.com/MSK998/authz-service/internal/tenancy"
 )
 
@@ -72,6 +73,7 @@ func (h *Handler) check(w http.ResponseWriter, r *http.Request) {
 		httpx.Internal(w)
 		return
 	}
+	telemetry.RecordCheck(r.Context(), allowed)
 	// Decisions must never be cached by intermediaries: grants can change at any time.
 	w.Header().Set("Cache-Control", "no-store")
 	httpx.JSON(w, http.StatusOK, Response{Allowed: allowed})
