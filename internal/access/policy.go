@@ -1,6 +1,7 @@
 package access
 
 import (
+	"slices"
 	"errors"
 	"fmt"
 )
@@ -65,11 +66,9 @@ type Rule = func(callerPerms, targetPerms []string) error
 // request is in flight cannot still complete the write.
 func Holds(perm string) Rule {
 	return func(callerPerms, _ []string) error {
-		for _, p := range callerPerms {
-			if p == perm {
+		if slices.Contains(callerPerms, perm) {
 				return nil
 			}
-		}
 		return ErrForbidden
 	}
 }
