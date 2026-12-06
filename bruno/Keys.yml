@@ -1,0 +1,22 @@
+info:
+  name: Keys
+  type: http
+  seq: 9
+
+http:
+  method: POST
+  url: "{{url}}/keys"
+  body:
+    type: json
+    data: |-
+      {
+        "subject": "root-admin"
+      }
+  auth: inherit
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: false

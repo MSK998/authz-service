@@ -1,0 +1,8 @@
+name: dev
+variables:
+  - name: url
+    value: localhost:9876
+    description: ""
+  - secret: true
+    name: root-api-key
+    description: Root tenant api key

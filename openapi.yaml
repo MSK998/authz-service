@@ -1,0 +1,549 @@
+openapi: 3.0.3
+info:
+  title: authz-service
+  version: 0.1.0
+  description: |
+    Authorization service managing principles and their permissions.
+
+    **Glossary**
+    - `principle` — an identity (user or system) that has a set of associated permissions.
+
+    Every endpoint is authenticated by an API key. Internally, authn/authz ensures only
+    principles with the right permissions can call these endpoints, so a system cannot
+    (accidentally or intentionally) update permissions it shouldn't.
+
+    **Multi-tenancy.** The API key identifies the caller's tenant and principle. Every
+    resource is scoped to that tenant: another tenant's resources behave as if they do not
+    exist (404). Routes require reserved permissions (`authz:principles:read|write`,
+    `authz:permissions:read|write`, `authz:keys:write`, `authz:check`), seeded into every tenant.
+    A caller may grant a reserved permission only if it holds it, and may only modify or
+    delete a principle, or create or revoke its keys, if it holds every reserved permission
+    that principle holds. Tenant-defined permissions have no such restriction.
+
+    Operations carry `x-implementation-status`: `implemented` (exists in code today) or
+    `planned` (from endpoints.md, not yet built).
+servers:
+  - url: http://127.0.0.1:9876
+    description: Local development
+tags:
+  - name: principles
+    description: Identities and their permissions
+  - name: tenants
+    description: Platform plane (root tenant only)
+  - name: check
+    description: Permission checks
+  - name: permissions
+    description: Permission names a tenant has defined
+  - name: keys
+    description: API keys that let a principle call this service
+security:
+  - ApiKeyAuth: []
+
+paths:
+  /principles:
+    get:
+      tags: [principles]
+      operationId: listPrinciples
+      summary: Retrieve a list of principles
+      x-implementation-status: implemented
+      responses:
+        '200':
+          description: All principles, each with its permissions
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Principle'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '500':
+          $ref: '#/components/responses/InternalError'
+    post:
+      tags: [principles]
+      operationId: createPrinciple
+      summary: Create a principle with permissions
+      description: A principle can be a user or system with access to this service, or to other systems with permissions involved.
+      x-implementation-status: implemented
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreatePrincipleRequest'
+      responses:
+        '201':
+          description: Principle created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Principle'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /principles/{subject}:
+    parameters:
+      - $ref: '#/components/parameters/Subject'
+    get:
+      tags: [principles]
+      operationId: getPrinciple
+      summary: Retrieve a principle by subject
+      x-implementation-status: implemented
+      responses:
+        '200':
+          description: The principle and its permissions
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Principle'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+    put:
+      tags: [principles]
+      operationId: updatePrinciple
+      summary: Replace a principle's permission set
+      description: Requires authz:principles:write. The caller must hold every reserved permission the target currently holds, and may only grant reserved permissions it holds itself.
+      x-implementation-status: implemented
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdatePrincipleRequest'
+      responses:
+        '200':
+          description: Updated principle
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Principle'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    delete:
+      tags: [principles]
+      operationId: deletePrinciple
+      summary: Delete a principle
+      description: Requires authz:principles:write, and the caller must hold every reserved permission the target holds. Also removes the principle's API keys.
+      x-implementation-status: implemented
+      responses:
+        '204':
+          description: Principle deleted
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /tenants:
+    post:
+      tags: [tenants]
+      operationId: createTenant
+      summary: Create a customer tenant with its first admin
+      description: 'Platform plane. Requires platform:tenants:write, which exists only in the root tenant; callers from any other tenant get 403. Creates the tenant, its reserved permissions, an admin principle holding all of them, and that admin''s API key, atomically. The key is returned only here.'
+      x-implementation-status: implemented
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateTenantRequest'
+      responses:
+        '201':
+          description: Tenant created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CreatedTenant'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+  /check:
+    post:
+      tags: [check]
+      operationId: check
+      summary: Does a subject hold a permission?
+      description: 'Requires authz:check. Answers within the caller''s own tenant only. Deny by default: an unknown subject or permission returns allowed false. A storage failure returns 500, never allowed true. Responses are not cacheable (Cache-Control: no-store).'
+      x-implementation-status: implemented
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CheckRequest'
+      responses:
+        '200':
+          description: The decision
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CheckResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /permissions:
+    get:
+      tags: [permissions]
+      operationId: listPermissions
+      summary: List the tenant's permissions
+      description: Requires authz:permissions:read. Includes the reserved authz:* permissions seeded into every tenant.
+      x-implementation-status: implemented
+      responses:
+        '200':
+          description: The tenant's permissions
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/PermissionResource'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+    post:
+      tags: [permissions]
+      operationId: createPermission
+      summary: Define a permission for the tenant
+      description: 'Requires authz:permissions:write. Names beginning authz: or platform: are reserved and refused with 403. Names must be 1-128 characters with no whitespace or ''/''.'
+      x-implementation-status: implemented
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name]
+              properties:
+                name:
+                  $ref: '#/components/schemas/Permission'
+      responses:
+        '201':
+          description: Permission defined
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PermissionResource'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/Conflict'
+
+  /permissions/{name}:
+    parameters:
+      - name: name
+        in: path
+        required: true
+        schema:
+          $ref: '#/components/schemas/Permission'
+    delete:
+      tags: [permissions]
+      operationId: deletePermission
+      summary: Delete a tenant-defined permission
+      description: Requires authz:permissions:write. Also revokes the permission from every principle that holds it. Reserved permissions cannot be deleted (403).
+      x-implementation-status: implemented
+      responses:
+        '204':
+          description: Permission deleted
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /keys:
+    post:
+      tags: [keys]
+      operationId: createKey
+      summary: Create a key associated with a principle
+      description: Requires authz:keys:write, and the caller must hold every reserved permission the target principle holds.
+      x-implementation-status: implemented
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateKeyRequest'
+      responses:
+        '201':
+          description: Key created. The secret is only returned once.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CreatedKey'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /keys/{id}:
+    parameters:
+      - $ref: '#/components/parameters/KeyId'
+    delete:
+      tags: [keys]
+      operationId: deleteKey
+      summary: Revoke a key
+      description: Requires authz:keys:write, and the caller must hold every reserved permission the key's principle holds. The key is revoked, not erased.
+      x-implementation-status: implemented
+      responses:
+        '204':
+          description: Key deleted
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+components:
+  securitySchemes:
+    ApiKeyAuth:
+      type: apiKey
+      in: header
+      name: X-API-Key
+      description: 'API key of the form az_<id>_<secret>. The key determines the caller''s tenant and principle; tenants are never named in paths or bodies.'
+
+  parameters:
+    Subject:
+      name: subject
+      in: path
+      required: true
+      description: The principle's subject (its unique identifier).
+      schema:
+        type: string
+    KeyId:
+      name: id
+      in: path
+      required: true
+      description: Key ID.
+      schema:
+        type: string
+
+  responses:
+    BadRequest:
+      description: Malformed or invalid request body
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    Unauthorized:
+      description: Missing or invalid API key
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    Forbidden:
+      description: Caller's principle lacks permission for this operation
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    Conflict:
+      description: The resource already exists
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    NotFound:
+      description: Resource not found in the caller's tenant
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    InternalError:
+      description: Unexpected server error
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+
+  schemas:
+    Ulid:
+      type: string
+      pattern: '^[0-9A-HJKMNP-TV-Z]{26}$'
+      example: 01JEBZ7Q3W8X5K2M9N4P6R1T0V
+    Permission:
+      type: string
+      description: Permission name.
+      example: principles:read
+    CreateTenantRequest:
+      type: object
+      required: [name]
+      properties:
+        name:
+          type: string
+          maxLength: 128
+          example: Acme
+        admin_subject:
+          type: string
+          maxLength: 256
+          default: admin
+          description: Subject of the tenant's first admin principle.
+    CreatedTenant:
+      type: object
+      required: [tenant, admin]
+      properties:
+        tenant:
+          type: object
+          required: [id, name, created_at]
+          properties:
+            id:
+              type: string
+              example: tn_olnqxdtrh77izvhvspn
+            name:
+              type: string
+            created_at:
+              type: string
+              format: date-time
+        admin:
+          type: object
+          required: [subject, key_id, key]
+          properties:
+            subject:
+              type: string
+            key_id:
+              type: string
+            key:
+              type: string
+              description: The admin's full API key. Returned only once.
+    CheckRequest:
+      type: object
+      required: [subject, permission]
+      properties:
+        subject:
+          type: string
+          maxLength: 256
+          example: alice
+        permission:
+          type: string
+          maxLength: 256
+          example: statements:read
+    CheckResponse:
+      type: object
+      required: [allowed]
+      properties:
+        allowed:
+          type: boolean
+    PermissionResource:
+      type: object
+      required: [name, created_at]
+      properties:
+        name:
+          $ref: '#/components/schemas/Permission'
+        created_at:
+          type: string
+          format: date-time
+    Principle:
+      type: object
+      description: A subject and the permissions granted to it. Every endpoint that returns a principle returns this shape.
+      required: [subject, permissions, created_at]
+      properties:
+        subject:
+          type: string
+          example: billing-service
+        permissions:
+          type: array
+          description: Granted permissions, sorted by name. Always present; empty when the principle has none.
+          items:
+            $ref: '#/components/schemas/Permission'
+        created_at:
+          type: string
+          format: date-time
+    CreatePrincipleRequest:
+      type: object
+      required: [subject]
+      properties:
+        subject:
+          type: string
+          description: Subject of the new principle.
+          example: billing-service
+        permissions:
+          type: array
+          items:
+            $ref: '#/components/schemas/Permission'
+    UpdatePrincipleRequest:
+      type: object
+      properties:
+        permissions:
+          type: array
+          description: Replaces the principle's permission set.
+          items:
+            $ref: '#/components/schemas/Permission'
+    CreateKeyRequest:
+      type: object
+      required: [subject]
+      properties:
+        subject:
+          type: string
+          description: Subject of the principle the key belongs to.
+    Key:
+      type: object
+      required: [id, subject, created_at]
+      properties:
+        id:
+          type: string
+          description: Key ID (the middle part of the API key).
+        subject:
+          type: string
+        created_at:
+          type: string
+          format: date-time
+        revoked_at:
+          type: string
+          format: date-time
+    CreatedKey:
+      allOf:
+        - $ref: '#/components/schemas/Key'
+        - type: object
+          required: [key]
+          properties:
+            key:
+              type: string
+              description: The secret API key. Returned only at creation.
+    Error:
+      type: object
+      required: [message]
+      properties:
+        message:
+          type: string

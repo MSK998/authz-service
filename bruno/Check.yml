@@ -1,0 +1,23 @@
+info:
+  name: Check
+  type: http
+  seq: 11
+
+http:
+  method: POST
+  url: "{{url}}/check"
+  body:
+    type: json
+    data: |-
+      {
+        "subject": "test-svc-acct",
+        "permission": "authz:check"
+      }
+  auth: inherit
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: false

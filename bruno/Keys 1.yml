@@ -1,0 +1,16 @@
+info:
+  name: Keys
+  type: http
+  seq: 10
+
+http:
+  method: DELETE
+  url: "{{url}}/keys/n5xx7is6si46egcgaana"
+  auth: inherit
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: false

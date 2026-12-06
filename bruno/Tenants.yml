@@ -1,0 +1,19 @@
+info:
+  name: Tenants
+  type: http
+  seq: 12
+
+http:
+  method: POST
+  url: "{{url}}/tenants"
+  body:
+    type: json
+    data: ""
+  auth: inherit
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: false
